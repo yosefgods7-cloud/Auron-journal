@@ -1,0 +1,102 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: 'Inter', system-ui, sans-serif;
+  --font-display: 'Oswald', 'Inter', sans-serif;
+  --font-mono: 'JetBrains Mono', 'Roboto Mono', monospace;
+  
+  --color-background: var(--bg-color);
+  --color-surface: var(--surface-color);
+  --color-surface-hover: var(--surface-hover);
+  --color-surface-border: var(--surface-border);
+  --color-primary: var(--text-primary);
+  --color-secondary: var(--text-secondary);
+  --color-tertiary: var(--text-tertiary);
+  --color-accent: var(--accent-light);
+  --color-profit: var(--color-profit);
+  --color-loss: var(--color-loss);
+}
+
+@layer base {
+  :root {
+    --bg-color: #fafafa;
+    --surface-color: #ffffff;
+    --surface-hover: #f4f4f5;
+    --surface-border: #e4e4e7;
+    
+    --text-primary: #09090b;
+    --text-tertiary: #4b5563;
+    --text-secondary: #71717a;
+    --accent-light: #2563eb;
+    
+    --color-profit: #16a34a;
+    --color-loss: #dc2626;
+  }
+  
+  html.dark {
+    --bg-color: #050505;
+    --surface-color: #121212;
+    --surface-hover: #1f1f1f;
+    --surface-border: #27272a;
+    
+    --text-primary: #fafafa;
+    --text-tertiary: #d1d5db;
+    --text-secondary: #a1a1aa;
+    --accent-light: #3b82f6;
+    
+    --color-profit: #22c55e;
+    --color-loss: #ef4444;
+  }
+
+  /* Sophisticated Dark Theme */
+  html.auron {
+    --bg-color: #0A0B0D;
+    --surface-color: #0F1115; 
+    --surface-hover: #1f2937;
+    --surface-border: #1f2937;
+    
+    --text-primary: #ffffff;
+    --text-tertiary: #d1d5db;
+    --text-secondary: #6b7280;
+    --accent-light: #2563eb;
+    --accent-secondary: #3b82f6; 
+    --accent-glow: #60a5fa; 
+    
+    --color-profit: #4ade80; 
+    --color-loss: #f87171; 
+  }
+
+  body {
+    @apply bg-background text-tertiary font-sans antialiased;
+  }
+}
+
+/* Scrollbar customization */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  @apply bg-surface-border rounded-full;
+}
+::-webkit-scrollbar-thumb:hover {
+  @apply bg-secondary;
+}
+
+/* Grid Layouts for Data Tables (Frontend Design Recipe 1 & 8) */
+.data-row {
+  @apply grid border-b border-surface-border py-4 transition-colors duration-200 cursor-pointer hover:bg-surface-hover;
+  grid-template-columns: 2fr 1fr 1.5fr 1.5fr 1fr 1fr;
+}
+
+.col-header {
+  @apply text-[10px] font-semibold text-secondary uppercase pb-2;
+}
+
+/* Flat panel effect matching Sophisticated Dark */
+.glass-panel {
+  @apply bg-surface rounded-xl border border-surface-border;
+}
