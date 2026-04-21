@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useAppStore, Trade } from '../lib/store';
+import { useAppStore, Trade, TradeStatus } from '../lib/store';
 import { calculatePips } from '../lib/pipCalculator';
 import { motion } from 'motion/react';
 import { ImagePlus, X } from 'lucide-react';
@@ -10,9 +10,10 @@ interface JournalFormProps {
 }
 
 export function JournalForm({ onAboard, initialTrade }: JournalFormProps) {
-  const { addTrade, updateTrade, settings } = useAppStore();
+  const { addTrade, updateTrade, settings, accounts } = useAppStore();
   
   const [trade, setTrade] = useState<Partial<Trade>>({
+    accountId: '',
     pair: settings.pairs[0] || 'EURUSD',
     type: 'LONG',
     lotSize: 1,
@@ -20,6 +21,9 @@ export function JournalForm({ onAboard, initialTrade }: JournalFormProps) {
     exitPrice: 0,
     pips: 0,
     pnl: 0,
+    commission: 0,
+    swap: 0,
+    rr: 0,
     date: new Date().toISOString().split('T')[0],
     entryTime: '08:00',
     exitTime: '09:00',
@@ -30,13 +34,16 @@ export function JournalForm({ onAboard, initialTrade }: JournalFormProps) {
     emotions: { preTrade: '', duringTrade: '', postTrade: '' },
     screenshots: [],
     notes: '',
+    status: 'BREAK_EVEN'
   });
 
   const [screenshotUrl, setScreenshotUrl] = useState('');
+  const [autoStatus, setAutoStatus] = useState(true);
 
   useEffect(() => {
     if (initialTrade) {
       setTrade(initialTrade);
+      setAutoStatus(false);
     }
   }, [initialTrade]);
 
@@ -48,13 +55,28 @@ export function JournalForm({ onAboard, initialTrade }: JournalFormProps) {
     }
   }, [trade.entryPrice, trade.exitPrice, trade.type, trade.pair]);
 
+  // Auto-set status if not overridden
+  useEffect(() => {
+    if (autoStatus && trade.status !== 'MISSED' && trade.status !== 'CANCELED') {
+      const netPnl = (trade.pnl || 0) + (trade.commission || 0) + (trade.swap || 0);
+      let newStatus: TradeStatus = 'BREAK_EVEN';
+      if (netPnl > 0.05) newStatus = 'WIN';
+      else if (netPnl < -0.05) newStatus = 'LOSS';
+      
+      setTrade(prev => ({ ...prev, status: newStatus }));
+    }
+  }, [trade.pnl, trade.commission, trade.swap, autoStatus]);
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     
+    // Explicitly set account to undefined if empty string to match interface
+    const accIdToSave = trade.accountId === '' ? undefined : trade.accountId;
+    
     const finalTrade: Trade = {
       ...(trade as any),
+      accountId: accIdToSave,
       id: initialTrade ? initialTrade.id : Date.now().toString(),
-      status: (trade.pnl || 0) > 0 ? 'WIN' : (trade.pnl || 0) < 0 ? 'LOSS' : 'BREAK_EVEN'
     };
 
     if (initialTrade) {
@@ -109,6 +131,13 @@ export function JournalForm({ onAboard, initialTrade }: JournalFormProps) {
     >
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         <div>
+           <label className={LabelClass}>Account</label>
+           <select className={InputClass} value={trade.accountId || ''} onChange={e => setTrade({...trade, accountId: e.target.value})}>
+             <option value="">No Account</option>
+             {accounts.map(acc => <option key={acc.id} value={acc.id}>{acc.name}</option>)}
+           </select>
+        </div>
+        <div>
           <label className={LabelClass}>Pair</label>
           <select className={InputClass} value={trade.pair} onChange={e => setTrade({...trade, pair: e.target.value})}>
             {settings.pairs.map(p => <option key={p} value={p}>{p}</option>)}
@@ -122,10 +151,6 @@ export function JournalForm({ onAboard, initialTrade }: JournalFormProps) {
           </select>
         </div>
         <div>
-          <label className={LabelClass}>Lot Size</label>
-          <input type="number" step="0.01" className={InputClass} value={trade.lotSize || ''} onChange={e => setTrade({...trade, lotSize: Number(e.target.value)})} required />
-        </div>
-        <div>
           <label className={LabelClass}>Session</label>
           <select className={InputClass} value={trade.session} onChange={e => setTrade({...trade, session: e.target.value})}>
             <option value="">Select...</option>
@@ -134,7 +159,7 @@ export function JournalForm({ onAboard, initialTrade }: JournalFormProps) {
         </div>
       </div>
 
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
         <div>
           <label className={LabelClass}>Entry Price</label>
           <input type="number" step="0.00001" className={InputClass} value={trade.entryPrice || ''} onChange={e => setTrade({...trade, entryPrice: Number(e.target.value)})} required />
@@ -144,12 +169,41 @@ export function JournalForm({ onAboard, initialTrade }: JournalFormProps) {
           <input type="number" step="0.00001" className={InputClass} value={trade.exitPrice || ''} onChange={e => setTrade({...trade, exitPrice: Number(e.target.value)})} required />
         </div>
         <div>
+          <label className={LabelClass}>Lot Size</label>
+          <input type="number" step="0.01" className={InputClass} value={trade.lotSize || ''} onChange={e => setTrade({...trade, lotSize: Number(e.target.value)})} required />
+        </div>
+        <div>
           <label className={LabelClass}>Auto Pips</label>
           <input type="number" className={InputClass} value={trade.pips || ''} readOnly />
         </div>
         <div>
-          <label className={LabelClass}>PnL ($)</label>
+          <label className={LabelClass}>R:R</label>
+          <input type="number" step="0.1" className={InputClass} value={trade.rr || ''} onChange={e => setTrade({...trade, rr: Number(e.target.value)})} placeholder="e.g. 2.5" />
+        </div>
+      </div>
+      
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 p-4 border border-surface-border rounded-lg bg-surface-hover/30">
+        <div>
+          <label className={LabelClass}>Gross PnL ($)</label>
           <input type="number" step="0.01" className={InputClass} value={trade.pnl || ''} onChange={e => setTrade({...trade, pnl: Number(e.target.value)})} required />
+        </div>
+        <div>
+          <label className={LabelClass}>Commission ($)</label>
+          <input type="number" step="0.01" className={InputClass} value={trade.commission || ''} onChange={e => setTrade({...trade, commission: Number(e.target.value)})} placeholder="-10" />
+        </div>
+        <div>
+          <label className={LabelClass}>Swap/Fees ($)</label>
+          <input type="number" step="0.01" className={InputClass} value={trade.swap || ''} onChange={e => setTrade({...trade, swap: Number(e.target.value)})} placeholder="-5" />
+        </div>
+        <div>
+          <label className={LabelClass}>Status</label>
+          <select className={`w-full bg-surface border border-surface-border rounded px-4 py-2 text-sm focus:outline-none focus:border-accent ${trade.status === 'WIN' ? 'text-profit font-medium' : trade.status === 'LOSS' ? 'text-loss font-medium' : 'text-primary'}`} value={trade.status} onChange={e => { setTrade({...trade, status: e.target.value as TradeStatus}); setAutoStatus(false); }}>
+            <option value="WIN">WIN</option>
+            <option value="LOSS">LOSS</option>
+            <option value="BREAK_EVEN">BREAK EVEN</option>
+            <option value="MISSED">MISSED</option>
+            <option value="CANCELED">CANCELED</option>
+          </select>
         </div>
       </div>
 

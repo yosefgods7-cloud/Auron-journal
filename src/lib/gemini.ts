@@ -1,15 +1,23 @@
 import { GoogleGenAI } from '@google/genai';
+import { useAppStore } from './store';
 
 // Lazily initialize gemini client
 let aiClient: GoogleGenAI | null = null;
+let currentKey: string | null = null;
 
 export function getGeminiClient(): GoogleGenAI {
-  if (!aiClient) {
-    const key = process.env.GEMINI_API_KEY;
-    if (!key) {
-      throw new Error('GEMINI_API_KEY environment variable is required');
-    }
-    aiClient = new GoogleGenAI({ apiKey: key });
+  const userKey = useAppStore.getState().userApiKey;
+  const envKey = process.env.GEMINI_API_KEY;
+  const activeKey = userKey || envKey;
+  
+  if (!activeKey) {
+    throw new Error('No Gemini API key found. Please add it in settings or .env file.');
+  }
+
+  // Re-initialize if key changed
+  if (!aiClient || currentKey !== activeKey) {
+    aiClient = new GoogleGenAI({ apiKey: activeKey });
+    currentKey = activeKey;
   }
   return aiClient;
 }

@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { saveEncryptedState } from './authUtils';
 
-export type TradeStatus = 'WIN' | 'LOSS' | 'BREAK_EVEN';
+export type TradeStatus = 'WIN' | 'LOSS' | 'BREAK_EVEN' | 'MISSED' | 'CANCELED';
 
 export interface EmotionMetrics {
   preTrade: string;
@@ -11,13 +11,18 @@ export interface EmotionMetrics {
 
 export interface Trade {
   id: string;
+  accountId?: string;
   pair: string;
   type: 'LONG' | 'SHORT';
   entryPrice: number;
   exitPrice: number;
   lotSize: number;
   pips: number;
-  pnl: number;
+  pnl: number; // Gross PnL
+  commission?: number;
+  swap?: number;
+  netPnl?: number; // Gross + Commission + Swap
+  rr?: number; // Risk Reward ratio
   date: string;
   entryTime: string;
   exitTime: string;
@@ -64,6 +69,9 @@ interface AppState {
   encryptionKey: string | null;
   setEncryptionKey: (key: string | null) => void;
   
+  userApiKey: string | null;
+  setUserApiKey: (key: string | null) => void;
+  
   trades: Trade[];
   addTrade: (trade: Trade) => void;
   updateTrade: (id: string, trade: Partial<Trade>) => void;
@@ -93,6 +101,11 @@ const DEFAULT_SETTINGS: JournalSettings = {
   sessions: ['London', 'New York', 'Asian', 'Sydney'],
 };
 
+// Helper to calculate Net PnL properly
+const calculateNetPnl = (trade: Partial<Trade>) => {
+  return (trade.pnl || 0) + (trade.commission || 0) + (trade.swap || 0);
+};
+
 // Middleware to auto-save on state changes IF encryption key is present
 const saveStateMiddleware = (config: any) => (set: any, get: any, api: any) => config((args: any) => {
   set(args);
@@ -105,6 +118,7 @@ const saveStateMiddleware = (config: any) => (set: any, get: any, api: any) => c
       settings: state.settings,
       tradePlans: state.tradePlans,
       theme: state.theme,
+      userApiKey: state.userApiKey,
     };
     saveEncryptedState(stateToSave, state.encryptionKey);
   }
@@ -119,19 +133,89 @@ export const useAppStore = create<AppState>(saveStateMiddleware((set: any, get: 
   encryptionKey: null,
   setEncryptionKey: (key: string | null) => set({ encryptionKey: key }),
   
+  userApiKey: null,
+  setUserApiKey: (key: string | null) => set({ userApiKey: key }),
+  
   trades: [],
-  addTrade: (trade: Trade) => set((state: AppState) => ({ trades: [trade, ...state.trades] })),
-  updateTrade: (id: string, update: Partial<Trade>) => set((state: AppState) => ({
-    trades: state.trades.map(t => t.id === id ? { ...t, ...update } : t)
-  })),
-  deleteTrade: (id: string) => set((state: AppState) => ({
-    trades: state.trades.filter(t => t.id !== id)
-  })),
+  addTrade: (trade: Trade) => set((state: AppState) => {
+    const netPnl = calculateNetPnl(trade);
+    const updatedTrade = { ...trade, netPnl };
+    
+    // Auto update account balance
+    let updatedAccounts = [...state.accounts];
+    if (updatedTrade.accountId && updatedTrade.status !== 'CANCELED' && updatedTrade.status !== 'MISSED') {
+       updatedAccounts = updatedAccounts.map(acc => 
+         acc.id === updatedTrade.accountId ? { ...acc, balance: acc.balance + netPnl } : acc
+       );
+    }
+    
+    return { trades: [updatedTrade, ...state.trades], accounts: updatedAccounts };
+  }),
+  
+  updateTrade: (id: string, update: Partial<Trade>) => set((state: AppState) => {
+    const oldTrade = state.trades.find(t => t.id === id);
+    if (!oldTrade) return state;
+    
+    const mergedTrade = { ...oldTrade, ...update };
+    const oldNetPnl = oldTrade.netPnl || 0;
+    const newNetPnl = calculateNetPnl(mergedTrade);
+    mergedTrade.netPnl = newNetPnl;
+    
+    // Modify account balance differences
+    let updatedAccounts = [...state.accounts];
+    const oldActive = oldTrade.status !== 'CANCELED' && oldTrade.status !== 'MISSED';
+    const newActive = mergedTrade.status !== 'CANCELED' && mergedTrade.status !== 'MISSED';
+    
+    // If account was switched or status changed, we revert old and apply new
+    if (oldTrade.accountId) {
+      updatedAccounts = updatedAccounts.map(acc => 
+        acc.id === oldTrade.accountId ? { ...acc, balance: acc.balance - (oldActive ? oldNetPnl : 0) } : acc
+      );
+    }
+    if (mergedTrade.accountId) {
+      updatedAccounts = updatedAccounts.map(acc => 
+        acc.id === mergedTrade.accountId ? { ...acc, balance: acc.balance + (newActive ? newNetPnl : 0) } : acc
+      );
+    }
+    
+    return {
+      trades: state.trades.map(t => t.id === id ? mergedTrade : t),
+      accounts: updatedAccounts
+    };
+  }),
+  
+  deleteTrade: (id: string) => set((state: AppState) => {
+    const trade = state.trades.find(t => t.id === id);
+    if (!trade) return state;
+    
+    let updatedAccounts = [...state.accounts];
+    if (trade.accountId && trade.status !== 'CANCELED' && trade.status !== 'MISSED') {
+       updatedAccounts = updatedAccounts.map(acc => 
+         acc.id === trade.accountId ? { ...acc, balance: acc.balance - (trade.netPnl || 0) } : acc
+       );
+    }
+    
+    return {
+      trades: state.trades.filter(t => t.id !== id),
+      accounts: updatedAccounts
+    };
+  }),
+  
   duplicateTrade: (id: string) => set((state: AppState) => {
     const trade = state.trades.find(t => t.id === id);
     if (!trade) return state;
+    
     const clone = { ...trade, id: Date.now().toString(), date: new Date().toISOString().split('T')[0] };
-    return { trades: [clone, ...state.trades] };
+    
+    // Also apply to account balance since it's a new open trade
+    let updatedAccounts = [...state.accounts];
+    if (clone.accountId && clone.status !== 'CANCELED' && clone.status !== 'MISSED') {
+       updatedAccounts = updatedAccounts.map(acc => 
+         acc.id === clone.accountId ? { ...acc, balance: acc.balance + (clone.netPnl || 0) } : acc
+       );
+    }
+    
+    return { trades: [clone, ...state.trades], accounts: updatedAccounts };
   }),
   
   accounts: [],
@@ -157,5 +241,6 @@ export const useAppStore = create<AppState>(saveStateMiddleware((set: any, get: 
     settings: savedState.settings || state.settings,
     tradePlans: savedState.tradePlans || state.tradePlans,
     theme: savedState.theme || state.theme,
+    userApiKey: savedState.userApiKey || state.userApiKey,
   })),
 })));

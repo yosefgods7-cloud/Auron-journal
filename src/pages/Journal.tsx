@@ -79,17 +79,33 @@ export function Journal() {
                   
                   <div className="flex flex-col text-center">
                     <span className="font-mono text-primary">{trade.lotSize}</span>
-                    <span className="font-mono text-secondary text-[10px]">{trade.pips} pips</span>
+                    <span className="font-mono text-secondary text-[10px]">{trade.pips} pips / {trade.rr ? `${trade.rr}R` : '-'}</span>
                   </div>
                   
-                  <div className={cn("font-mono font-medium text-right flex flex-col", trade.pnl > 0 ? "text-profit" : trade.pnl < 0 ? "text-loss" : "text-secondary")}>
-                    <span>{trade.pnl > 0 ? '+' : ''}${Math.abs(trade.pnl).toLocaleString()}</span>
+                  <div className="flex flex-col text-right">
+                    <span className={cn("font-mono font-medium", trade.netPnl! > 0 ? "text-profit" : trade.netPnl! < 0 ? "text-loss" : "text-secondary")}>
+                      {trade.netPnl! > 0 ? '+' : ''}${(trade.netPnl || 0).toLocaleString()}
+                    </span>
+                    {(trade.commission || trade.swap) ? (
+                      <span className="text-[9px] text-tertiary">
+                        Gross: ${trade.pnl} | Fees: ${(trade.commission || 0) + (trade.swap || 0)}
+                      </span>
+                    ) : null}
                   </div>
                   
-                  <div className="flex justify-center gap-1">
+                  <div className="flex flex-col items-center gap-1">
+                      <span className={cn(
+                        "px-2 py-0.5 rounded text-[10px] font-bold uppercase", 
+                        trade.status === 'WIN' ? 'bg-profit/10 text-profit border border-profit/20' : 
+                        trade.status === 'LOSS' ? 'bg-loss/10 text-loss border border-loss/20' : 
+                        trade.status === 'BREAK_EVEN' ? 'bg-secondary/10 text-secondary border border-secondary/20' :
+                        'bg-surface-border text-tertiary'
+                      )}>
+                        {trade.status === 'BREAK_EVEN' ? 'B.E.' : trade.status}
+                      </span>
                      {trade.setupGrade && (
-                        <span className={cn("px-2 py-1 rounded text-[10px] font-bold", trade.setupGrade === 'A+' ? 'bg-profit/10 text-profit' : trade.setupGrade === 'A' ? 'bg-accent/10 text-accent' : trade.setupGrade === 'B' ? 'bg-yellow-500/10 text-yellow-500' : 'bg-loss/10 text-loss')}>
-                            {trade.setupGrade}
+                        <span className={cn("px-1.5 py-0.5 rounded text-[9px] font-bold", trade.setupGrade === 'A+' ? 'text-profit' : trade.setupGrade === 'A' ? 'text-accent' : trade.setupGrade === 'B' ? 'text-yellow-500' : 'text-loss')}>
+                            {trade.setupGrade} Trade
                         </span>
                      )}
                   </div>
